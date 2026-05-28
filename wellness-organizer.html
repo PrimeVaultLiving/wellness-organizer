@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌿 My Wellness Organizer</title>
+<noscript><div style="font-family:sans-serif;padding:40px;text-align:center;background:#fef3c7;border:2px solid #f59e0b;border-radius:12px;max-width:500px;margin:40px auto"><strong>⚠️ JavaScript Required</strong><p>This app requires JavaScript to be enabled in your browser.</p></div></noscript>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;min-height:100vh}
+  .slide-in{animation:slideIn .22s ease-out}
+  @keyframes slideIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  .spin{animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .fade-in{animation:fadeIn .3s ease-out}
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  input,select,textarea{font-family:inherit}
+  ::-webkit-scrollbar{width:5px;height:5px}
+  ::-webkit-scrollbar-track{background:#f1f5f9}
+  ::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px}
+  ::-webkit-scrollbar-thumb:hover{background:#94a3b8}
+  .tag-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+  .card{background:#fff;border-radius:16px;border:1px solid #e2e8f0;padding:16px 20px}
+  .btn-primary{background:#2563eb;color:#fff;border:none;border-radius:12px;padding:10px 20px;font-size:14px;font-weight:700;cursor:pointer;transition:all .15s}
+  .btn-primary:hover{background:#1d4ed8;transform:translateY(-1px);box-shadow:0 4px 12px rgba(37,99,235,.25)}
+  .btn-primary:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+  .btn-secondary{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;border-radius:12px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer;transition:all .15s}
+  .btn-secondary:hover{background:#e2e8f0}
+  .inp{width:100%;padding:10px 14px;border:1.5px solid #e2e8f0;border-radius:12px;font-size:14px;color:#1e293b;outline:none;transition:border-color .15s}
+  .inp:focus{border-color:#93c5fd;box-shadow:0 0 0 3px rgba(147,197,253,.2)}
+  .inp::placeholder{color:#94a3b8}
+  select.inp{background:#fff;cursor:pointer}
+  textarea.inp{resize:none}
+  .freq-daily{background:#dcfce7;color:#166534}
+  .freq-weekly{background:#dbeafe;color:#1e40af}
+  .freq-monthly{background:#f3e8ff;color:#6b21a8}
+  .freq-as-needed{background:#fff7ed;color:#9a3412}
+  .freq-one-time{background:#f1f5f9;color:#475569}
+  @media print{
+    .no-print{display:none!important}
+    .card{break-inside:avoid}
+    body{background:#fff}
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+/* ═══════════════════════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════════════════════ */
+const VERSION     = 'v1.0';
+const STORAGE_KEY = 'wellness_organizer_v1';
+
+const FOCUS_AREAS = [
+  {id:'daily-routines',       label:'Daily Routines',              icon:'🌅'},
+  {id:'medication-reminders', label:'Medication Reminders',        icon:'💊'},
+  {id:'appointment-tracking', label:'Appointment Tracking',        icon:'📅'},
+  {id:'nutrition-hydration',  label:'Nutrition & Hydration',       icon:'🥗'},
+  {id:'physical-activity',    label:'Physical Activity',           icon:'🏃'},
+  {id:'sleep-rest',           label:'Sleep & Rest',                icon:'😴'},
+  {id:'mindfulness',          label:'Mindfulness & Stress Relief', icon:'🧘'},
+  {id:'self-care',            label:'Self-Care Habits',            icon:'✨'},
+  {id:'family-care',          label:'Family Care Coordination',    icon:'👨‍👩‍👧'},
+  {id:'other',                label:'Other (Custom)',              icon:'⭐'},
+];
+
+const AGE_GROUPS   = ['Under 18','18–30','31–50','51–65','65+','Prefer not to say'];
+const FREQUENCIES  = ['Daily','Weekly','Monthly','As Needed','One-time'];
+const TIMES_OF_DAY = ['Morning','Afternoon','Evening','Night','With Meals','As Needed'];
+const STEPS        = ['Focus Areas','Personal Details','Schedule','Review'];
+
+const INIT = {
+  focusAreas:[], customFocusAreas:[],
+  name:'', ageGroup:'',
+  medications:[], healthNotes:'',
+  scheduleItems:[],
+};
+
+/* ═══════════════════════════════════════════════════════════
+   UTILITIES
+═══════════════════════════════════════════════════════════ */
+const uid = () => Math.random().toString(36).slice(2, 11);
+
+const fmtTime = t => {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2,'0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
+const fmtDate = d => {
+  if (!d) return '';
+  return new Date(d + 'T00:00:00').toLocaleDateString('en-US', {month:'short',day:'numeric',year:'numeric'});
+};
+
+const getCatLabel = id => {
+  const found = FOCUS_AREAS.find(a => a.id === id);
+  if (found) return found.label;
+  if (id && id.startsWith('custom-')) return id.replace('custom-', '');
+  return id || '';
+};
+
+const getSelectedLabels = data => [
+  ...FOCUS_AREAS.filter(a => data.focusAreas.includes(a.id)).map(a => a.label),
+  ...data.customFocusAreas,
+];
+
+const freqClass = f => {
+  const map = {
+    'Daily':'freq-daily','Weekly':'freq-weekly','Monthly':'freq-monthly',
+    'As Needed':'freq-as-needed','One-time':'freq-one-time',
+  };
+  return map[f] || 'freq-one-time';
+};
+
+const loadSaved = () => {
+  try {
+    const s = localStorage.getItem(STORAGE_KEY);
+    if (s) return JSON.parse(s);
+  } catch(e) {}
+  return null;
+};
+
+/* ═══════════════════════════════════════════════════════════
+   PDF GENERATOR
+═══════════════════════════════════════════════════════════ */
+const generatePDF = async data => {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
+  const PW=210, PH=297, M=18, CW=PW-M*2;
+  let y = M;
+
+  const rgb  = (r,g,b) => ({r,g,b});
+  const BLUE   = rgb(37,99,235);
+  const BLUE_D = rgb(29,78,216);
+  const BLUELT = rgb(219,234,254);
+  const GREEN  = rgb(22,163,74);
+  const GREENLT= rgb(240,253,244);
+  const AMBER  = rgb(217,119,6);
+  const AMBERLT= rgb(255,251,235);
+  const AMBERBR= rgb(254,243,199);
+  const GRAY   = rgb(100,116,139);
+  const GRAYBG = rgb(248,250,252);
+  const DARK   = rgb(15,23,42);
+  const WHITE  = rgb(255,255,255);
+  const LINE   = rgb(226,232,240);
+  const RUST   = rgb(146,64,14);
+
+  const sf = c => doc.setFillColor(c.r,c.g,c.b);
+  const sd = c => doc.setDrawColor(c.r,c.g,c.b);
+  const st = c => doc.setTextColor(c.r,c.g,c.b);
+
+  /* ── Footer on every page ── */
+  const footer = () => {
+    const fy = PH - 16;
+    sf(AMBERLT); sd(AMBERBR); doc.setLineWidth(0.4);
+    doc.rect(M, fy-2, CW, 12, 'FD');
+    doc.setFontSize(6.5); doc.setFont('helvetica','bold'); st(rgb(180,83,0));
+    doc.text('DISCLAIMER:', M+3, fy+4);
+    doc.setFont('helvetica','normal');
+    const disc = 'For personal organization only. NOT medical advice. Always consult a qualified healthcare professional for medical decisions. Use at your own risk.';
+    const lines = doc.splitTextToSize(disc, CW-30);
+    doc.text(lines[0]||'', M+24, fy+4);
+    if (lines[1]) doc.text(lines[1], M+3, fy+8);
+    st(GRAY); doc.setFontSize(6); doc.setFont('helvetica','italic');
+    doc.text(`Wellness Organizer ${VERSION}  ·  For personal use only – Digital product for Etsy`, PW/2, PH-3, {align:'center'});
+  };
+
+  /* ── New page with header ── */
+  const newPage = () => {
+    footer(); doc.addPage(); y = M;
+    sf(GRAYBG); doc.rect(0,0,PW,10,'F');
+    doc.setFontSize(8); doc.setFont('helvetica','normal'); st(GRAY);
+    doc.text(`Wellness Organizer${data.name ? ' – '+data.name : ''}`, M, 7);
+    doc.text(new Date().toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'}), PW-M, 7, {align:'right'});
+    sd(LINE); doc.setLineWidth(0.3); doc.line(M, 10, PW-M, 10);
+    y = 18;
+  };
+
+  const chk  = h => { if (y+h > PH-32) { newPage(); return true; } return false; };
+
+  const secHdr = (title, col) => {
+    chk(14);
+    sf(col); doc.roundedRect(M, y, CW, 9, 1.5, 1.5, 'F');
+    st(WHITE); doc.setFontSize(10); doc.setFont('helvetica','bold');
+    doc.text(title, M+5, y+6.5);
+    y += 13;
+  };
+
+  const truncate = (str, maxW) => {
+    let s = String(str||'');
+    while (doc.getTextWidth(s) > maxW && s.length > 3) s = s.slice(0,-1);
+    return doc.getTextWidth(String(str||'')) > maxW ? s+'…' : s;
+  };
+
+  /* ═══ COVER PAGE ═══ */
+  sf(BLUE_D); doc.rect(0, 0, PW, 50, 'F');
+  sf(BLUE);   doc.rect(0, 0, PW, 44, 'F');
+  /* accent stripe */
+  doc.setFillColor(255,255,255,0.08);
+  doc.rect(0, 36, PW, 4, 'F');
+
+  st(WHITE);
+  doc.setFontSize(27); doc.setFont('helvetica','bold');
+  doc.text('MY WELLNESS ORGANIZER', M, 22);
+  doc.setFontSize(11); doc.setFont('helvetica','normal');
+  doc.text('Personal Planning & Organization Tool', M, 33);
+  doc.setFontSize(9); st(rgb(147,197,253));
+  const genDate = new Date().toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric'});
+  doc.text(`Generated: ${genDate}`, M, 44);
+  if (data.name) doc.text(`Prepared for: ${data.name}`, PW-M, 44, {align:'right'});
+
+  y = 58;
+
+  /* ═══ DISCLAIMER BOX ═══ */
+  const disc = 'IMPORTANT DISCLAIMER: This tool is for personal organization and wellness planning only. It is NOT medical advice, does not provide diagnoses, treatments, or healthcare recommendations. Always consult your qualified healthcare professional for medical decisions, medications, or health concerns. The creator and seller assume no liability for any use of this tool. USE AT YOUR OWN RISK.';
+  doc.setFontSize(8); doc.setFont('helvetica','normal');
+  const dLines = doc.splitTextToSize(disc, CW-16);
+  const dH = dLines.length * 4.8 + 18;
+  sf(AMBERLT); sd(AMBER); doc.setLineWidth(1.5);
+  doc.roundedRect(M, y, CW, dH, 3, 3, 'FD');
+  sf(AMBER); doc.roundedRect(M, y, 5, dH, 1, 1, 'F');
+  doc.setFontSize(10); doc.setFont('helvetica','bold'); st(RUST);
+  doc.text('IMPORTANT DISCLAIMER', M+9, y+9);
+  doc.setFontSize(7.5); doc.setFont('helvetica','normal'); st(rgb(120,53,15));
+  doc.text(dLines, M+9, y+16);
+  y += dH + 12;
+
+  /* ═══ PLAN SUMMARY CHIPS ═══ */
+  const selAreas = getSelectedLabels(data);
+  const chips = [
+    data.name           ? `Name: ${data.name}`                                       : null,
+    data.ageGroup       ? `Age Group: ${data.ageGroup}`                              : null,
+    selAreas.length>0   ? `${selAreas.length} Focus Area${selAreas.length>1?'s':''}` : null,
+    data.medications.length>0 ? `${data.medications.length} Medication${data.medications.length>1?'s':''}` : null,
+    data.scheduleItems.length>0 ? `${data.scheduleItems.length} Schedule Item${data.scheduleItems.length>1?'s':''}` : null,
+  ].filter(Boolean);
+
+  if (chips.length > 0) {
+    doc.setFontSize(7.5); doc.setFont('helvetica','bold'); st(GRAY);
+    doc.text('PLAN SUMMARY', M, y); y += 7;
+    let sx = M;
+    chips.forEach(chip => {
+      doc.setFontSize(7.5); doc.setFont('helvetica','normal');
+      const w = doc.getTextWidth(chip) + 10;
+      if (sx+w > PW-M) { sx=M; y+=8; }
+      sf(BLUELT); doc.roundedRect(sx, y-4, w, 6, 1.5, 1.5, 'F');
+      st(BLUE); doc.text(chip, sx+5, y);
+      sx += w+4;
+    });
+    y += 12;
+  }
+
+  /* ═══ PERSONAL INFORMATION ═══ */
+  secHdr('PERSONAL INFORMATION', BLUE);
+  const infoRows = [
+    data.name     ? ['Name',       data.name]      : null,
+    data.ageGroup ? ['Age Group',  data.ageGroup]   : null,
+  ].filter(Boolean);
+  if (!infoRows.length) {
+    st(GRAY); doc.setFontSize(9); doc.text('No personal information provided.', M+4, y); y+=8;
+  } else {
+    infoRows.forEach(([lbl, val]) => {
+      doc.setFont('helvetica','bold'); st(GRAY); doc.setFontSize(9); doc.text(lbl+':', M+4, y);
+      doc.setFont('helvetica','normal'); st(DARK); doc.text(val, M+40, y);
+      y += 7;
+    });
+    y += 3;
+  }
+
+  /* ═══ FOCUS AREAS ═══ */
+  secHdr('WELLNESS FOCUS AREAS', BLUE);
+  if (selAreas.length > 0) {
+    let ax=M+4, ay=y;
+    selAreas.forEach(area => {
+      doc.setFontSize(8); doc.setFont('helvetica','normal');
+      const w = doc.getTextWidth(area)+10;
+      if (ax+w > PW-M) { ax=M+4; ay+=8; }
+      chk(12);
+      sf(BLUELT); doc.roundedRect(ax, ay-4, w, 6.5, 1.5, 1.5, 'F');
+      st(BLUE); doc.text(area, ax+5, ay+0.5);
+      ax += w+4;
+    });
+    y = ay+12;
+  } else {
+    st(GRAY); doc.setFontSize(9); doc.text('No focus areas selected.', M+4, y); y+=10;
+  }
+
+  /* ═══ MEDICATIONS ═══ */
+  if (data.medications.length > 0) {
+    chk(44); secHdr('MEDICATIONS & SUPPLEMENTS', BLUE);
+    /* reminder banner */
+    sf(AMBERLT); sd(AMBERBR); doc.setLineWidth(0.3);
+    doc.rect(M, y-2, CW, 7, 'FD');
+    doc.setFontSize(6.5); doc.setFont('helvetica','bold'); st(rgb(180,83,0));
+    doc.text('REMINDER:', M+3, y+2.5);
+    doc.setFont('helvetica','normal');
+    doc.text("For organizational tracking only. Always follow your healthcare provider's exact instructions.", M+22, y+2.5);
+    y += 9;
+
+    const mCols  = [58,32,32,32,CW-154];
+    const mHdrs  = ['Medication / Supplement','Dosage','Frequency','Time of Day','Notes'];
+    sf(BLUE); doc.rect(M, y, CW, 8, 'F');
+    st(WHITE); doc.setFontSize(8); doc.setFont('helvetica','bold');
+    let cx = M; mHdrs.forEach((h,i)=>{ doc.text(h, cx+3, y+5.5); cx+=mCols[i]; }); y+=8;
+
+    data.medications.forEach((med, idx) => {
+      chk(10);
+      if (idx%2===0) { sf(rgb(239,246,255)); doc.rect(M,y,CW,8,'F'); }
+      st(DARK); doc.setFontSize(8); doc.setFont('helvetica','normal');
+      const vals = [med.name, med.dosage||'—', med.frequency||'—', med.timeOfDay||'—', med.notes||''];
+      cx = M; vals.forEach((v,i)=>{ doc.text(truncate(v,mCols[i]-6), cx+3, y+5.5); cx+=mCols[i]; });
+      sd(LINE); doc.setLineWidth(0.2); doc.line(M, y+8, M+CW, y+8);
+      y += 8;
+    });
+    y += 6;
+  }
+
+  /* ═══ SCHEDULE ═══ */
+  if (data.scheduleItems.length > 0) {
+    chk(44); secHdr('WELLNESS SCHEDULE', GREEN);
+    const sCols  = [52,22,28,35,CW-137];
+    const sHdrs  = ['Activity','Time','Date','Frequency','Category'];
+    sf(GREEN); doc.rect(M, y, CW, 8, 'F');
+    st(WHITE); doc.setFontSize(8); doc.setFont('helvetica','bold');
+    let sx = M; sHdrs.forEach((h,i)=>{ doc.text(h, sx+3, y+5.5); sx+=sCols[i]; }); y+=8;
+
+    data.scheduleItems.forEach((item, idx) => {
+      chk(10);
+      if (idx%2===0) { sf(GREENLT); doc.rect(M,y,CW,8,'F'); }
+      st(DARK); doc.setFontSize(8); doc.setFont('helvetica','normal');
+      const vals = [
+        item.title,
+        item.time ? fmtTime(item.time) : '—',
+        item.date ? fmtDate(item.date) : '—',
+        item.frequency||'—',
+        getCatLabel(item.category)||'—',
+      ];
+      sx = M; vals.forEach((v,i)=>{ doc.text(truncate(v,sCols[i]-6), sx+3, y+5.5); sx+=sCols[i]; });
+      sd(LINE); doc.setLineWidth(0.2); doc.line(M, y+8, M+CW, y+8);
+      y += 8;
+    });
+    y += 6;
+  }
+
+  /* ═══ HEALTH NOTES ═══ */
+  if (data.healthNotes) {
+    chk(30); secHdr('PERSONAL NOTES & REMINDERS', GRAY);
+    doc.setFontSize(9); doc.setFont('helvetica','normal');
+    const nLines = doc.splitTextToSize(data.healthNotes, CW-10);
+    const nH = nLines.length*5+10;
+    sf(GRAYBG); doc.rect(M, y-2, CW, nH, 'F');
+    st(DARK);
+    nLines.forEach(ln => { chk(6); doc.text(ln, M+5, y+4); y+=5; });
+    y += 6;
+  }
+
+  /* ═══ CREDITS ═══ */
+  chk(20); y += 8;
+  sd(LINE); doc.setLineWidth(0.4); doc.line(M, y, PW-M, y); y+=6;
+  doc.setFontSize(7.5); doc.setFont('helvetica','italic'); st(GRAY);
+  doc.text(`For personal use only – Digital product for Etsy  ·  ${VERSION}`, PW/2, y, {align:'center'});
+
+  footer();
+
+  const ds = new Date().toISOString().split('T')[0];
+  doc.save(`My-Wellness-Organizer-${ds}.pdf`);
+};
+
+/* ═══════════════════════════════════════════════════════════
+   DISCLAIMER COMPONENT
+═══════════════════════════════════════════════════════════ */
+const Disclaimer = ({compact}) => (
+  <div className={`bg-amber-50 border-2 border-amber-300 rounded-2xl ${compact?'p-3 mb-4':'p-5 mb-6'}`}>
+    <div className="flex gap-3 items-start">
+      <span className={`flex-shrink-0 leading-none ${compact?'text-xl mt-0.5':'text-3xl'}`} aria-hidden="true">⚠️</span>
+      <div>
+        <p className={`font-black text-amber-800 mb-1 ${compact?'text-xs':'text-sm'}`}>Important Disclaimer</p>
+        <p className={`text-amber-700 leading-relaxed text-xs`}>
+          This tool is for <strong>personal organization and wellness planning only</strong>. It is{' '}
+          <strong>NOT medical advice</strong>, does not provide diagnoses, treatments, or healthcare
+          recommendations. Always consult your <strong>qualified healthcare professional</strong> for
+          medical decisions, medications, or health concerns. The creator and seller assume{' '}
+          <strong>no liability</strong> for any use of this tool. <strong>USE AT YOUR OWN RISK.</strong>
+        </p>
+      </div>
+    </div>
+  </div>
+);
+
+/* ═══════════════════════════════════════════════════════════
+   TOAST NOTIFICATION
+═══════════════════════════════════════════════════════════ */
+const Toast = ({msg, type, onClose}) => (
+  <div role="alert" className={`fixed top-5 right-5 z-50 fade-in flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-xl text-sm font-bold max-w-xs ${
+    type==='error' ? 'bg-red-600 text-white' : 'bg-gray-900 text-white'
+  }`}>
+    <span aria-hidden="true">{type==='error'?'❌':'✅'}</span>
+    <span>{msg}</span>
+    <button onClick={onClose} aria-label="Dismiss notification" className="ml-2 opacity-60 hover:opacity-100 font-black text-lg leading-none">×</button>
+  </div>
+);
+
+/* ═══════════════════════════════════════════════════════════
+   PROGRESS BAR
+═══════════════════════════════════════════════════════════ */
+const ProgressBar = ({current}) => (
+  <nav aria-label="Progress steps" className="flex items-center mb-6 px-2">
+    {STEPS.map((label, i) => {
+      const stepNum = i+1;
+      const done    = current > stepNum;
+      const active  = current === stepNum;
+      return (
+        <React.Fragment key={label}>
+          <div className="flex flex-col items-center gap-1 flex-shrink-0">
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black transition-all duration-300 ${
+              done   ? 'bg-green-500 text-white shadow-sm' :
+              active ? 'bg-blue-600 text-white shadow-md ring-4 ring-blue-200' :
+                       'bg-gray-100 text-gray-400'
+            }`} aria-current={active ? 'step' : undefined}>
+              {done ? '✓' : stepNum}
+            </div>
+            <span className={`text-xs font-semibold hidden sm:block ${active?'text-blue-700':'text-gray-400'}`}>{label}</span>
+          </div>
+          {i < STEPS.length-1 && (
+            <div className={`flex-1 h-1 mx-1 rounded-full transition-all duration-500 ${current>stepNum?'bg-green-400':'bg-gray-200'}`}/>
+          )}
+        </React.Fragment>
+      );
+    })}
+  </nav>
+);
+
+/* ═══════════════════════════════════════════════════════════
+   STEP 1 – FOCUS AREAS
+═══════════════════════════════════════════════════════════ */
+const Step1 = ({data, setData}) => {
+  const [search, setSearch] = useState('');
+  const [custom, setCustom] = useState('');
+
+  const toggle = id => setData({
+    ...data,
+    focusAreas: data.focusAreas.includes(id)
+      ? data.focusAreas.filter(a => a!==id)
+      : [...data.focusAreas, id],
+  });
+
+  const addCustom = () => {
+    const v = custom.trim();
+    if (!v || data.customFocusAreas.includes(v)) return;
+    setData({...data, customFocusAreas:[...data.customFocusAreas, v], focusAreas:[...data.focusAreas, `custom-${v}`]});
+    setCustom('');
+  };
+
+  const removeCustom = v => setData({
+    ...data,
+    customFocusAreas: data.customFocusAreas.filter(a => a!==v),
+    focusAreas:       data.focusAreas.filter(a => a!==`custom-${v}`),
+  });
+
+  const filtered = FOCUS_AREAS.filter(a => a.label.toLowerCase().includes(search.toLowerCase()));
+  const total    = data.focusAreas.length;
+
+  return (
+    <div className="slide-in">
+      <h2 className="text-2xl font-black text-blue-900 mb-1">Choose Your Focus Areas</h2>
+      <p className="text-gray-500 text-sm mb-5">Select all wellness categories you want to organize. At least one required to continue.</p>
+
+      <div className="relative mb-5">
+        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none" aria-hidden="true">🔍</span>
+        <input className="inp pl-9 pr-9" type="text" placeholder="Search categories..." aria-label="Search focus areas"
+          value={search} onChange={e=>setSearch(e.target.value)}/>
+        {search && <button onClick={()=>setSearch('')} aria-label="Clear search"
+          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-sm font-bold">✕</button>}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5 mb-5">
+        {filtered.map(area => {
+          const sel = data.focusAreas.includes(area.id);
+          return (
+            <button key={area.id} onClick={()=>toggle(area.id)}
+              aria-pressed={sel}
+              className={`p-3 rounded-2xl border-2 text-left transition-all duration-200 ${
+                sel ? 'border-blue-500 bg-blue-50 shadow-sm' : 'border-gray-200 bg-white hover:border-blue-300 hover:bg-blue-50/50'
+              }`}>
+              <div className="flex items-start gap-2">
+                <span className="text-xl flex-shrink-0 mt-0.5" aria-hidden="true">{area.icon}</span>
+                <div className="min-w-0">
+                  <div className={`text-xs font-semibold leading-tight ${sel?'text-blue-800':'text-gray-700'}`}>{area.label}</div>
+                  {sel && <div className="text-blue-500 text-xs mt-0.5 font-bold" aria-hidden="true">✓ Selected</div>}
+                </div>
+              </div>
+            </button>
+          );
+        })}
+        {filtered.length===0 && (
+          <div className="col-span-2 text-center py-8 text-gray-400 text-sm">No categories match your search</div>
+        )}
+      </div>
+
+      {data.customFocusAreas.length > 0 && (
+        <div className="mb-4">
+          <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Your Custom Areas</p>
+          <div className="flex flex-wrap gap-2">
+            {data.customFocusAreas.map(item => (
+              <div key={item} className="flex items-center gap-1.5 bg-green-100 border border-green-200 text-green-800 px-3 py-1.5 rounded-full text-xs font-semibold">
+                <span aria-hidden="true">⭐</span> {item}
+                <button onClick={()=>removeCustom(item)} aria-label={`Remove ${item}`}
+                  className="text-green-500 hover:text-red-500 font-black ml-0.5">✕</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        <input className="inp flex-1" type="text" placeholder="Add a custom focus area..." aria-label="Custom focus area name"
+          value={custom} onChange={e=>setCustom(e.target.value)}
+          onKeyDown={e=>e.key==='Enter'&&addCustom()}/>
+        <button onClick={addCustom} disabled={!custom.trim()}
+          className="px-5 py-2.5 bg-green-600 text-white rounded-xl text-sm font-bold hover:bg-green-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+          + Add
+        </button>
+      </div>
+
+      {total > 0 && (
+        <div className="mt-4 flex items-center gap-2 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5">
+          <span className="font-black text-blue-500 text-base" aria-hidden="true">✓</span>
+          <span><strong>{total}</strong> area{total!==1?'s':''} selected</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ═══════════════════════════════════════════════════════════
+   STEP 2 – PERSONAL DETAILS
+═══════════════════════════════════════════════════════════ */
+const Step2 = ({data, setData}) => {
+  const empty  = {name:'', dosage:'', frequency:FREQUENCIES[0], timeOfDay:TIMES_OF_DAY[0], notes:''};
+  const [med,    setMed]    = useState(empty);
+  const [show,   setShow]   = useState(false);
+  const [editId, setEditId] = useState(null);
+
+  const openAdd  = ()  => { setMed(empty); setEditId(null); setShow(true); };
+  const openEdit = m   => { setMed({name:m.name, dosage:m.dosage, frequency:m.frequency, timeOfDay:m.timeOfDay, notes:m.notes||''}); setEditId(m.id); setShow(true); };
+  const cancel   = ()  => { setShow(false); setMed(empty); setEditId(null); };
+
+  const save = () => {
+    if (!med.name.trim()) return;
+    setData({...data, medications:
+      editId
+        ? data.medications.map(m => m.id===editId ? {...med, id:editId} : m)
+        : [...data.medications, {...med, id:uid()}]
+    });
+    cancel();
+  };
+
+  const del = id => setData({...data, medications: data.medications.filter(m => m.id!==id)});
+
+  return (
+    <div className="slide-in">
+      <h2 className="text-2xl font-black text-blue-900 mb-1">Personal Details</h2>
+      <p className="text-gray-500 text-sm mb-5">All fields are optional — only used to personalize your PDF.</p>
+
+      <div className="space-y-4 mb-7">
+        <div>
+          <label htmlFor="user-name" className="block text-sm font-bold text-gray-700 mb-1.5">Your Name <span className="text-gray-400 font-normal">(optional)</span></label>
+          <input id="user-name" className="inp" type="text" placeholder="Enter your name..." autoComplete="name"
+            value={data.name} onChange={e=>setData({...data, name:e.target.value})}/>
+        </div>
+        <div>
+          <label htmlFor="age-group" className="block text-sm font-bold text-gray-700 mb-1.5">Age Group <span className="text-gray-400 font-normal">(optional)</span></label>
+          <select id="age-group" className="inp" value={data.ageGroup} onChange={e=>setData({...data, ageGroup:e.target.value})}>
+            <option value="">Select age group…</option>
+            {AGE_GROUPS.map(ag => <option key={ag} value={ag}>{ag}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div className="mb-5">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-black text-gray-800">Medications & Supplements</h3>
+          <button onClick={openAdd}
+            className="text-xs bg-blue-600 text-white px-3.5 py-1.5 rounded-xl hover:bg-blue-700 font-bold transition-colors">
+            + Add Item
+          </button>
+        </div>
+
+        <div className="flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl p-3 mb-3">
+          <span className="flex-shrink-0 mt-0.5" aria-hidden="true">⚠️</span>
+          <p className="text-xs text-amber-700"><strong>Organizational tracking only.</strong> Always follow your healthcare provider's exact instructions for all medications and supplements.</p>
+        </div>
+
+        {data.medications.length===0 && !show && (
+          <div className="text-center py-10 border-2 border-dashed border-gray-200 rounded-2xl">
+            <div className="text-3xl mb-2" aria-hidden="true">💊</div>
+            <p className="text-gray-400 text-sm font-medium">No items added yet</p>
+            <button onClick={openAdd} className="mt-2 text-xs text-blue-600 hover:underline font-semibold">Add your first item →</button>
+          </div>
+        )}
+
+        <div className="space-y-2 mb-2">
+          {data.medications.map(m => (
+            <div key={m.id} className="flex items-center justify-between bg-blue-50 border border-blue-100 rounded-2xl p-3">
+              <div>
+                <div className="font-bold text-blue-900 text-sm"><span aria-hidden="true">💊</span> {m.name}</div>
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {[m.dosage, m.frequency, m.timeOfDay].filter(Boolean).map((v,i) => (
+                    <span key={i} className="bg-white border border-blue-100 text-blue-600 px-2 py-0.5 rounded-lg text-xs font-medium">{v}</span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex gap-1 ml-2">
+                <button onClick={()=>openEdit(m)} aria-label={`Edit ${m.name}`}
+                  className="p-1.5 text-blue-400 hover:text-blue-600 hover:bg-blue-100 rounded-xl text-sm transition-colors">✏️</button>
+                <button onClick={()=>del(m.id)} aria-label={`Delete ${m.name}`}
+                  className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl text-sm transition-colors">🗑️</button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {show && (
+          <div className="bg-gray-50 border-2 border-blue-200 rounded-2xl p-4 space-y-3 slide-in">
+            <h4 className="font-black text-sm text-gray-700">{editId ? 'Edit Item' : 'Add New Item'}</h4>
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1">Name / Description <span className="text-red-400">*</span></label>
+              <input className="inp" type="text" placeholder="e.g. Vitamin D, Metformin…" autoComplete="off"
+                value={med.name} onChange={e=>setMed({...med, name:e.target.value})}
+                onKeyDown={e=>e.key==='Enter'&&save()}/>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-xs font-bold text-gray-500 mb-1">Dosage</label>
+                <input className="inp" type="text" placeholder="e.g. 500mg" autoComplete="off"
+                  value={med.dosage} onChange={e=>setMed({...med, dosage:e.target.value})}
+                  onKeyDown={e=>e.key==='Enter'&&save()}/>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-500 mb-1">Frequency</label>
+                <select className="inp" value={med.frequency} onChange={e=>setMed({...med, frequency:e.target.value})}>
+                  {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-gray-500 mb-1">Time of Day</label>
+                <select className="inp" value={med.timeOfDay} onChange={e=>setMed({...med, timeOfDay:e.target.value})}>
+                  {TIMES_OF_DAY.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={save} disabled={!med.name.trim()} className="flex-1 btn-primary py-2.5 text-sm">
+                {editId ? 'Save Changes' : 'Add Item'}
+              </button>
+              <button onClick={cancel} className="flex-1 btn-secondary py-2.5 text-sm">Cancel</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <label htmlFor="health-notes" className="block text-sm font-bold text-gray-700 mb-1.5">
+          Personal Notes & Reminders <span className="text-gray-400 font-normal">(optional)</span>
+        </label>
+        <textarea id="health-notes" className="inp" rows={4}
+          placeholder="Add any personal notes, reminders, goals, or additional health information…"
+          value={data.healthNotes} onChange={e=>setData({...data, healthNotes:e.target.value})}/>
+      </div>
+    </div>
+  );
+};
+
+/* ═══════════════════════════════════════════════════════════
+   STEP 3 – SCHEDULE BUILDER
+═══════════════════════════════════════════════════════════ */
+const Step3 = ({data, setData}) => {
+  const empty   = {title:'', time:'', date:'', frequency:FREQUENCIES[0], category:'', notes:''};
+  const [item,   setItem]   = useState(empty);
+  const [show,   setShow]   = useState(false);
+  const [editId, setEditId] = useState(null);
+  const [filter, setFilter] = useState('all');
+
+  const allCats = [
+    ...FOCUS_AREAS.filter(a => data.focusAreas.includes(a.id)),
+    ...data.customFocusAreas.map(v => ({id:`custom-${v}`, label:v, icon:'⭐'})),
+  ];
+
+  const openAdd  = ()  => { setItem(empty); setEditId(null); setShow(true); };
+  const openEdit = it  => { setItem({title:it.title,time:it.time,date:it.date,frequency:it.frequency,category:it.category,notes:it.notes||''}); setEditId(it.id); setShow(true); };
+  const cancel   = ()  => { setShow(false); setItem(empty); setEditId(null); };
+
+  const save = () => {
+    if (!item.title.trim()) return;
+    setData({...data, scheduleItems:
+      editId
+        ? data.scheduleItems.map(i => i.id===editId ? {...item, id:editId} : i)
+        : [...data.scheduleItems, {...item, id:uid()}]
+    });
+    cancel();
+  };
+
+  const del = id => setData({...data, scheduleItems: data.scheduleItems.filter(i => i.id!==id)});
+
+  const visible = filter==='all'
+    ? data.scheduleItems
+    : data.scheduleItems.filter(i => i.category===filter);
+
+  /* Group by category label */
+  const grouped = visible.reduce((acc, i) => {
+    const key = getCatLabel(i.category) || 'Uncategorized';
+    (acc[key] = acc[key]||[]).push(i);
+    return acc;
+  }, {});
+
+  return (
+    <div className="slide-in">
+      <h2 className="text-2xl font-black text-blue-900 mb-1">Build Your Schedule</h2>
+      <p className="text-gray-500 text-sm mb-5">Add your wellness activities, appointments, and reminders.</p>
+
+      <button onClick={openAdd}
+        className="w-full mb-5 py-3 rounded-2xl text-sm font-black text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-sm hover:shadow-md transition-all">
+        + Add Schedule Item
+      </button>
+
+      {show && (
+        <div className="bg-gray-50 border-2 border-blue-200 rounded-2xl p-4 space-y-3 mb-5 slide-in">
+          <h4 className="font-black text-sm text-gray-700">{editId ? 'Edit Item' : 'New Schedule Item'}</h4>
+          <div>
+            <label className="block text-xs font-bold text-gray-500 mb-1">Activity / Title <span className="text-red-400">*</span></label>
+            <input className="inp" type="text" placeholder="e.g. Morning Walk, Doctor Appointment…" autoComplete="off"
+              value={item.title} onChange={e=>setItem({...item, title:e.target.value})}
+              onKeyDown={e=>e.key==='Enter'&&save()}/>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1">Time</label>
+              <input className="inp" type="time" value={item.time} onChange={e=>setItem({...item, time:e.target.value})}/>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1">Date</label>
+              <input className="inp" type="date" value={item.date} onChange={e=>setItem({...item, date:e.target.value})}/>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1">Frequency</label>
+              <select className="inp" value={item.frequency} onChange={e=>setItem({...item, frequency:e.target.value})}>
+                {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1">Category</label>
+              <select className="inp" value={item.category} onChange={e=>setItem({...item, category:e.target.value})}>
+                <option value="">No category</option>
+                {allCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-gray-500 mb-1">Notes <span className="text-gray-300 font-normal">(optional)</span></label>
+            <textarea className="inp" rows={2} placeholder="Any additional notes…"
+              value={item.notes} onChange={e=>setItem({...item, notes:e.target.value})}/>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={save} disabled={!item.title.trim()} className="flex-1 btn-primary py-2.5 text-sm">
+              {editId ? 'Save Changes' : 'Add to Schedule'}
+            </button>
+            <button onClick={cancel} className="flex-1 btn-secondary py-2.5 text-sm">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {data.scheduleItems.length > 0 && allCats.length > 1 && (
+        <div className="flex gap-2 mb-4 overflow-x-auto pb-1" role="tablist" aria-label="Filter by category">
+          <button role="tab" aria-selected={filter==='all'} onClick={()=>setFilter('all')}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 transition-colors ${filter==='all'?'bg-blue-600 text-white':'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+            All ({data.scheduleItems.length})
+          </button>
+          {allCats.map(cat => {
+            const cnt = data.scheduleItems.filter(i => i.category===cat.id).length;
+            if (!cnt) return null;
+            return (
+              <button key={cat.id} role="tab" aria-selected={filter===cat.id} onClick={()=>setFilter(cat.id)}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap flex-shrink-0 transition-colors ${filter===cat.id?'bg-blue-600 text-white':'bg-gray-100 text-gray-500 hover:bg-gray-200'}`}>
+                {cat.icon} {cat.label} ({cnt})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {data.scheduleItems.length===0 ? (
+        <div className="text-center py-14 border-2 border-dashed border-gray-200 rounded-3xl">
+          <div className="text-5xl mb-3" aria-hidden="true">📅</div>
+          <p className="text-gray-500 font-semibold">No schedule items yet</p>
+          <p className="text-gray-400 text-xs mt-1">Click "Add Schedule Item" above to get started</p>
+        </div>
+      ) : (
+        <div>
+          {Object.entries(grouped).map(([cat, items]) => (
+            <div key={cat} className="mb-5">
+              <div className="flex items-center gap-2 mb-2.5">
+                <div className="h-px bg-gray-200 flex-1"/>
+                <span className="text-xs font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">{cat}</span>
+                <div className="h-px bg-gray-200 flex-1"/>
+              </div>
+              <div className="space-y-2">
+                {items.map(i => (
+                  <div key={i.id}
+                    className="flex items-start justify-between bg-white border border-gray-200 rounded-2xl p-3.5 hover:border-blue-300 hover:shadow-sm transition-all group">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-gray-800 text-sm">{i.title}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        {i.time && <span className="text-xs text-gray-500" aria-label="Time"><span aria-hidden="true">🕐</span> {fmtTime(i.time)}</span>}
+                        {i.date && <span className="text-xs text-gray-500" aria-label="Date"><span aria-hidden="true">📅</span> {fmtDate(i.date)}</span>}
+                        <span className={`tag-badge ${freqClass(i.frequency)}`}>{i.frequency}</span>
+                      </div>
+                      {i.notes && <p className="text-xs text-gray-400 mt-1 truncate">{i.notes}</p>}
+                    </div>
+                    <div className="flex gap-1 ml-2 opacity-50 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                      <button onClick={()=>openEdit(i)} aria-label={`Edit ${i.title}`}
+                        className="p-1.5 text-blue-500 hover:bg-blue-50 rounded-xl text-sm transition-colors">✏️</button>
+                      <button onClick={()=>del(i.id)} aria-label={`Delete ${i.title}`}
+                        className="p-1.5 text-red-500 hover:bg-red-50 rounded-xl text-sm transition-colors">🗑️</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ═══════════════════════════════════════════════════════════
+   STEP 4 – REVIEW & GENERATE
+═══════════════════════════════════════════════════════════ */
+const Step4 = ({data, onPDF, onPrint, onSave, onClear, onImport, onStartOver, pdfLoading}) => {
+  const [clearConfirm, setClearConfirm] = useState(false);
+  const selAreas = getSelectedLabels(data);
+
+  return (
+    <div className="slide-in">
+      <h2 className="text-2xl font-black text-blue-900 mb-1">Review Your Wellness Plan</h2>
+      <p className="text-gray-500 text-sm mb-5">Everything look good? Generate your printable PDF plan.</p>
+
+      <div className="space-y-3 mb-6">
+        {/* Personal Info */}
+        <div className="card">
+          <h3 className="font-black text-sm text-gray-800 mb-3 flex items-center gap-2">
+            <span className="w-7 h-7 bg-blue-100 rounded-xl flex items-center justify-center text-sm" aria-hidden="true">👤</span>
+            Personal Information
+          </h3>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div><p className="text-xs text-gray-400 font-semibold mb-0.5">Name</p>
+              <p className="font-semibold text-gray-700">{data.name || <span className="text-gray-300 italic font-normal">Not provided</span>}</p></div>
+            <div><p className="text-xs text-gray-400 font-semibold mb-0.5">Age Group</p>
+              <p className="font-semibold text-gray-700">{data.ageGroup || <span className="text-gray-300 italic font-normal">Not provided</span>}</p></div>
+          </div>
+        </div>
+
+        {/* Focus Areas */}
+        <div className="card">
+          <h3 className="font-black text-sm text-gray-800 mb-3 flex items-center gap-2">
+            <span className="w-7 h-7 bg-purple-100 rounded-xl flex items-center justify-center text-sm" aria-hidden="true">🎯</span>
+            Focus Areas
+            <span className="ml-auto bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-black">{selAreas.length}</span>
+          </h3>
+          {selAreas.length > 0
+            ? <div className="flex flex-wrap gap-1.5">{selAreas.map(a => <span key={a} className="bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-1 rounded-full text-xs font-semibold">{a}</span>)}</div>
+            : <p className="text-gray-400 text-xs italic">No focus areas selected</p>}
+        </div>
+
+        {/* Medications */}
+        <div className="card">
+          <h3 className="font-black text-sm text-gray-800 mb-3 flex items-center gap-2">
+            <span className="w-7 h-7 bg-blue-100 rounded-xl flex items-center justify-center text-sm" aria-hidden="true">💊</span>
+            Medications & Supplements
+            <span className="ml-auto bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-black">{data.medications.length}</span>
+          </h3>
+          {data.medications.length > 0
+            ? <div className="space-y-2">{data.medications.map(m => (
+                <div key={m.id} className="flex justify-between items-center text-xs">
+                  <span className="font-bold text-gray-700"><span aria-hidden="true">💊</span> {m.name}</span>
+                  <span className="text-gray-400">{[m.dosage, m.frequency, m.timeOfDay].filter(Boolean).join(' · ')}</span>
+                </div>
+              ))}</div>
+            : <p className="text-gray-400 text-xs italic">No items added</p>}
+        </div>
+
+        {/* Schedule */}
+        <div className="card">
+          <h3 className="font-black text-sm text-gray-800 mb-3 flex items-center gap-2">
+            <span className="w-7 h-7 bg-green-100 rounded-xl flex items-center justify-center text-sm" aria-hidden="true">📅</span>
+            Schedule Items
+            <span className="ml-auto bg-green-100 text-green-700 px-2 py-0.5 rounded-full text-xs font-black">{data.scheduleItems.length}</span>
+          </h3>
+          {data.scheduleItems.length > 0
+            ? <div className="space-y-2 max-h-36 overflow-y-auto pr-1">{data.scheduleItems.map(i => (
+                <div key={i.id} className="flex items-center justify-between text-xs gap-2">
+                  <span className="font-semibold text-gray-700 flex-1 min-w-0 truncate">{i.title}</span>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    {i.time && <span className="text-gray-400">{fmtTime(i.time)}</span>}
+                    <span className={`tag-badge ${freqClass(i.frequency)}`}>{i.frequency}</span>
+                  </div>
+                </div>
+              ))}</div>
+            : <p className="text-gray-400 text-xs italic">No schedule items added</p>}
+        </div>
+
+        {data.healthNotes && (
+          <div className="card">
+            <h3 className="font-black text-sm text-gray-800 mb-2 flex items-center gap-2">
+              <span className="w-7 h-7 bg-gray-100 rounded-xl flex items-center justify-center text-sm" aria-hidden="true">📝</span> Notes
+            </h3>
+            <p className="text-xs text-gray-600 whitespace-pre-wrap leading-relaxed">{data.healthNotes}</p>
+          </div>
+        )}
+      </div>
+
+      {/* PDF & Print Buttons */}
+      <button onClick={onPDF} disabled={pdfLoading}
+        className="w-full py-4 rounded-2xl text-base font-black text-white bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700 shadow-lg hover:shadow-xl transition-all disabled:opacity-60 flex items-center justify-center gap-2.5 mb-2">
+        {pdfLoading
+          ? <><span className="text-xl spin" aria-hidden="true">⏳</span> Generating PDF…</>
+          : <><span className="text-xl" aria-hidden="true">📄</span> Generate &amp; Download PDF</>}
+      </button>
+
+      <button onClick={onPrint}
+        className="w-full py-3 rounded-2xl text-sm font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors flex items-center justify-center gap-2 mb-4">
+        <span aria-hidden="true">🖨️</span> Print / Save as PDF via Browser
+      </button>
+
+      <div className="grid grid-cols-2 gap-2 mb-3">
+        <button onClick={onSave}
+          className="bg-blue-50 text-blue-700 border border-blue-200 py-2.5 rounded-xl text-sm font-bold hover:bg-blue-100 transition-colors">
+          💾 Save / Export JSON
+        </button>
+        <label className="bg-gray-50 text-gray-700 border border-gray-200 py-2.5 rounded-xl text-sm font-bold hover:bg-gray-100 cursor-pointer transition-colors flex items-center justify-center gap-1">
+          📂 Import JSON
+          <input type="file" accept=".json" onChange={onImport} className="hidden"/>
+        </label>
+      </div>
+
+      <button onClick={onStartOver}
+        className="w-full mb-2 border-2 border-blue-200 text-blue-600 py-2.5 rounded-xl text-sm font-bold hover:bg-blue-50 transition-colors">
+        🔄 Start a New Plan
+      </button>
+
+      {!clearConfirm ? (
+        <button onClick={()=>setClearConfirm(true)}
+          className="w-full border-2 border-red-200 text-red-500 py-2.5 rounded-xl text-sm font-bold hover:bg-red-50 transition-colors">
+          🗑️ Clear All Data
+        </button>
+      ) : (
+        <div className="border-2 border-red-300 bg-red-50 rounded-2xl p-4">
+          <p className="text-sm font-bold text-red-700 mb-0.5">⚠️ This will permanently delete all your data.</p>
+          <p className="text-xs text-red-400 mb-3">Consider exporting first using "Save / Export JSON".</p>
+          <div className="flex gap-2">
+            <button onClick={onClear} className="flex-1 bg-red-600 text-white py-2.5 rounded-xl text-sm font-black hover:bg-red-700">
+              Yes, Clear Everything
+            </button>
+            <button onClick={()=>setClearConfirm(false)} className="flex-1 btn-secondary py-2.5 text-sm">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ═══════════════════════════════════════════════════════════
+   FOOTER
+═══════════════════════════════════════════════════════════ */
+const Footer = () => (
+  <footer className="text-center py-5 px-4 border-t border-gray-100 mt-auto no-print">
+    <p className="text-xs text-gray-400 font-medium">For personal use only – Digital product for Etsy</p>
+    <p className="text-xs text-gray-300 mt-0.5">All data stored locally on your device · No accounts · No servers · {VERSION}</p>
+  </footer>
+);
+
+/* ═══════════════════════════════════════════════════════════
+   LANDING PAGE
+═══════════════════════════════════════════════════════════ */
+const Landing = ({onStart, onContinue, onImport, hasSavedData}) => (
+  <div className="min-h-screen flex flex-col" style={{background:'linear-gradient(135deg,#eff6ff 0%,#f0fdf4 50%,#fff 100%)'}}>
+    <div className="flex-1 flex flex-col items-center justify-center px-4 py-10">
+      <div className="max-w-lg w-full">
+        <Disclaimer/>
+        <div className="text-center mb-8">
+          <div className="w-24 h-24 rounded-3xl flex items-center justify-center mx-auto mb-5 shadow-xl"
+            style={{background:'linear-gradient(135deg,#2563eb,#059669)'}}>
+            <span className="text-5xl" aria-hidden="true">🌿</span>
+          </div>
+          <h1 className="text-4xl font-black text-blue-900 tracking-tight mb-2">Wellness Organizer</h1>
+          <p className="text-blue-600 font-bold text-lg mb-3">Personal Planning & Organization Tool</p>
+          <p className="text-gray-500 text-sm max-w-sm mx-auto leading-relaxed">
+            Create a personalized wellness schedule, track important reminders, and generate a beautiful printable PDF — 100% private, all data stays on your device.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-3 mb-8">
+          {[
+            {icon:'🔒',title:'100% Private',    desc:'Data stays on device'},
+            {icon:'📋',title:'Easy Planning',   desc:'Organize your routines'},
+            {icon:'📄',title:'PDF Export',      desc:'Beautiful printable plan'},
+          ].map((f,i) => (
+            <div key={i} className="bg-white rounded-2xl p-4 text-center shadow-sm border border-gray-100">
+              <div className="text-2xl mb-2" aria-hidden="true">{f.icon}</div>
+              <div className="font-black text-gray-800 text-xs">{f.title}</div>
+              <div className="text-gray-400 text-xs mt-0.5">{f.desc}</div>
+            </div>
+          ))}
+        </div>
+
+        {hasSavedData && (
+          <button onClick={onContinue}
+            className="w-full py-4 rounded-2xl text-lg font-black text-white shadow-xl hover:shadow-2xl transition-all mb-3"
+            style={{background:'linear-gradient(135deg,#059669,#047857)'}}>
+            ✅ Continue My Saved Plan →
+          </button>
+        )}
+
+        <button onClick={onStart}
+          className={`w-full py-4 rounded-2xl font-black text-white shadow-xl hover:shadow-2xl transition-all mb-3 ${hasSavedData ? 'text-base' : 'text-lg'}`}
+          style={{background:'linear-gradient(135deg,#2563eb,#1d4ed8)'}}>
+          {hasSavedData ? '🔄 Start a Fresh Plan' : 'Start Building My Wellness Plan →'}
+        </button>
+
+        <label className="w-full flex items-center justify-center gap-2 border-2 border-gray-200 text-gray-500 font-bold py-3 rounded-2xl text-sm hover:bg-gray-50 cursor-pointer transition-colors">
+          <span aria-hidden="true">📂</span> Import from Saved JSON File
+          <input type="file" accept=".json" onChange={onImport} className="hidden"/>
+        </label>
+      </div>
+    </div>
+    <Footer/>
+  </div>
+);
+
+/* ═══════════════════════════════════════════════════════════
+   MAIN APP
+═══════════════════════════════════════════════════════════ */
+const App = () => {
+  const [step,       setStep]       = useState(0);
+  const [data,       setData]       = useState(INIT);
+  const [toast,      setToast]      = useState(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [hasSaved,   setHasSaved]   = useState(false);
+
+  /* Check for saved data on mount */
+  useEffect(() => {
+    const saved = loadSaved();
+    if (saved) { setHasSaved(true); }
+  }, []);
+
+  /* Auto-save on data change (only after user starts filling) */
+  useEffect(() => {
+    if (step > 0) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch(e) {}
+    }
+  }, [data, step]);
+
+  const showToast = (msg, type='success') => {
+    setToast({msg, type});
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const handleContinue = () => {
+    const saved = loadSaved();
+    if (saved) { setData(saved); setStep(1); }
+  };
+
+  const handleImport = e => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const r = new FileReader();
+    r.onload = ev => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        setData(parsed);
+        if (step===0) setStep(1);
+        showToast('Data imported successfully! ✓');
+        setHasSaved(true);
+      } catch { showToast('Invalid JSON file. Please try again.', 'error'); }
+    };
+    r.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleSave = () => {
+    try {
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href=url; a.download=`wellness-data-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a); URL.revokeObjectURL(url);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      setHasSaved(true);
+      showToast('Data saved & exported! ✓');
+    } catch { showToast('Export failed. Please try again.', 'error'); }
+  };
+
+  const handleClear = () => {
+    try { localStorage.removeItem(STORAGE_KEY); } catch(e) {}
+    setData(INIT); setStep(0); setHasSaved(false);
+    showToast('All data cleared.');
+  };
+
+  const handleStartOver = () => {
+    setData(INIT); setStep(1);
+    showToast('Starting a fresh plan.');
+  };
+
+  const handlePDF = async () => {
+    setPdfLoading(true);
+    try {
+      await generatePDF(data);
+      showToast('PDF downloaded! Check your downloads folder. 🎉');
+    } catch(err) {
+      console.error(err);
+      showToast('PDF generation failed. Please try again.', 'error');
+    } finally { setPdfLoading(false); }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const canNext = () => step===1 ? data.focusAreas.length > 0 : true;
+
+  return (
+    <div className="min-h-screen bg-gray-50 flex flex-col">
+      {toast && <Toast msg={toast.msg} type={toast.type} onClose={()=>setToast(null)}/>}
+
+      {step===0 ? (
+        <Landing
+          onStart={()=>setStep(1)}
+          onContinue={handleContinue}
+          onImport={handleImport}
+          hasSavedData={hasSaved}
+        />
+      ) : (
+        <>
+          {/* Sticky header */}
+          <header className="sticky top-0 z-40 bg-white border-b border-gray-100 shadow-sm no-print">
+            <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+              <button onClick={()=>setStep(Math.max(0,step-1))} aria-label={step===1?'Back to home':'Back'}
+                className="text-gray-500 hover:text-gray-700 text-sm font-semibold transition-colors flex items-center gap-1">
+                ← {step===1?'Home':'Back'}
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-xl" aria-hidden="true">🌿</span>
+                <span className="font-black text-blue-900 text-sm">Wellness Organizer</span>
+              </div>
+              <label className="text-gray-400 hover:text-gray-600 text-xs font-bold cursor-pointer transition-colors flex items-center gap-1" title="Import saved data">
+                <span aria-hidden="true">📂</span> Import
+                <input type="file" accept=".json" onChange={handleImport} className="hidden"/>
+              </label>
+            </div>
+          </header>
+
+          <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-6">
+            <Disclaimer compact={true}/>
+            <ProgressBar current={step}/>
+
+            <div className="card mb-5" style={{padding:'24px'}}>
+              {step===1 && <Step1 data={data} setData={setData}/>}
+              {step===2 && <Step2 data={data} setData={setData}/>}
+              {step===3 && <Step3 data={data} setData={setData}/>}
+              {step===4 && (
+                <Step4
+                  data={data}
+                  onPDF={handlePDF}
+                  onPrint={handlePrint}
+                  onSave={handleSave}
+                  onClear={handleClear}
+                  onImport={handleImport}
+                  onStartOver={handleStartOver}
+                  pdfLoading={pdfLoading}
+                />
+              )}
+            </div>
+
+            {step < 4 && (
+              <div className="flex gap-3 no-print">
+                {step > 1 && (
+                  <button onClick={()=>setStep(step-1)} className="flex-1 btn-secondary py-3 text-sm">
+                    ← Previous
+                  </button>
+                )}
+                <button onClick={()=>setStep(step+1)} disabled={!canNext()}
+                  className="flex-1 btn-primary py-3 text-sm">
+                  {step===3 ? 'Review My Plan →' : 'Next Step →'}
+                </button>
+              </div>
+            )}
+
+            {step===1 && data.focusAreas.length===0 && (
+              <p className="text-center text-xs text-gray-400 mt-2" role="status">Please select at least one focus area to continue</p>
+            )}
+          </main>
+
+          <Footer/>
+        </>
+      )}
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
